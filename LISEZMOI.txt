@@ -1,0 +1,9 @@
+Dossier "music" : musiques de fond (facultatif)
+
+- Dépose ici des fichiers .mp3, .wav, .ogg ou .m4a. Le programme en choisit un au hasard pour chaque vidéo,
+  le répète si la vidéo est plus longue, et baisse automatiquement le volume quand la voix parle.
+- Si ce dossier est vide, le programme génère lui-même une nappe douce de musique "spatiale" : aucun droit
+  d'auteur, aucun téléchargement.
+- N'ajoute que des musiques dont la licence autorise l'usage sur YouTube, y compris monétisé. Lis la licence
+  de chaque morceau et garde une trace (lien, date). Certaines musiques "libres" provoquent quand même des
+  réclamations automatiques (Content ID) : prends celles dont la licence est claire.
