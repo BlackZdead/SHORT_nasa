@@ -15,7 +15,7 @@ from pathlib import Path
 
 import edge_tts
 import requests
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
 
 # --------------------------------------------------------------------------
 # Configuration (tout se change par variables d'environnement)
@@ -323,7 +323,7 @@ FORMATS = {
     ),
 }
 
-PROMPT = """Tu es auteur de shorts verticaux de vulgarisation scientifique sur l'espace (environ 55 secondes), \
+PROMPT = """Tu es auteur de shorts verticaux de vulgarisation scientifique sur l'espace (environ 50 secondes), \
 racontés par une voix de femme posée et curieuse.
 Langue : __LANG__. Tutoie le spectateur.
 Sujet : __TOPIC__
@@ -335,8 +335,8 @@ __IMAGES__
 Histoires déjà faites (ne pas répéter) : __HISTORY__
 
 Règles :
-- Exactement 6 scènes. Chaque scène a une narration de 18 à 28 mots, phrases courtes, claires, sans jargon inutile.
-- Chaque scène est associée à une image (numéro). Tu peux réutiliser une image.
+- Exactement 10 scènes. Chaque scène a une narration de 10 à 16 mots, phrases courtes, claires, sans jargon inutile. Le rythme est rapide.
+- Chaque scène est associée à une image (numéro). Utilise un maximum d'images différentes : deux scènes qui se suivent n'ont jamais la même image.
 - Première phrase = accroche forte qui donne envie de rester.
 - N'invente AUCUN chiffre, date ou nom. Appuie-toi sur les descriptions fournies et sur des faits très connus et certains.
   En cas de doute, reste qualitatif.
@@ -417,28 +417,45 @@ def download_image(url, path):
         return im.size
 
 
-def collect_images(topic, used_ids, work, want=6):
+def colorfulness(path):
+    """Saturation moyenne (0 à 255) : une image en noir et blanc est proche de 0."""
+    with Image.open(path) as im:
+        small = im.convert("RGB").resize((64, 64))
+    return ImageStat.Stat(small.convert("HSV")).mean[1]
+
+
+MIN_COLOR = 25  # en dessous, l'image est considérée comme grise / noir et blanc
+
+
+def collect_images(topic, used_ids, work, want=10):
     items = nasa_search(topic)
     random.shuffle(items)
-    chosen = []
-    for it in items[:30]:
+    color, gray = [], []
+    n = 0
+    for it in items[:50]:
         if it["id"] in used_ids:
             continue
         try:
             url = best_asset(it["id"])
             if not url:
                 continue
-            path = work / f"nasa_{len(chosen)}.jpg"
+            n += 1
+            path = work / f"nasa_{n}.jpg"
             w, h = download_image(url, path)
         except Exception as e:  # noqa: BLE001
             print(f"  image ignorée ({it['id']}) : {e}", file=sys.stderr)
             continue
         if min(w, h) < 600:
             continue
-        chosen.append({**it, "path": path})
-        if len(chosen) >= want:
+        item = {**it, "path": path}
+        (color if colorfulness(path) >= MIN_COLOR else gray).append(item)
+        if len(color) >= want:
             break
         time.sleep(0.3)
+    chosen = color[:want]
+    if len(chosen) < 5:  # pas assez d'images en couleur : on complète avec des grises
+        chosen += gray[: 5 - len(chosen)]
+    print(f"  {len(color)} image(s) en couleur, {len(gray)} grise(s) ignorée(s) ou en renfort")
     if len(chosen) < 3:
         raise RuntimeError(f"Pas assez d'images utilisables pour « {topic} » ({len(chosen)} trouvée(s)).")
     return chosen
@@ -447,6 +464,8 @@ def collect_images(topic, used_ids, work, want=6):
 def to_vertical(src, dst):
     """Image entière au centre d'un fond flou et assombri (les photos de l'espace sont souvent en paysage)."""
     img = Image.open(src).convert("RGB")
+    img = ImageEnhance.Color(img).enhance(1.35)  # couleurs plus vives
+    img = ImageEnhance.Contrast(img).enhance(1.08)
     bg = ImageOps.fit(img, (W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(30))
     bg = bg.point(lambda v: int(v * 0.45))
     w, h = img.size
@@ -464,7 +483,7 @@ def to_vertical(src, dst):
 def story_is_valid(s, n_images):
     try:
         return (
-            len(s["scenes"]) >= 5
+            len(s["scenes"]) >= 8
             and all(sc["narration"] and isinstance(sc["image"], int) for sc in s["scenes"])
             and s["title"]
             and s["question"]["question"]
