@@ -2,9 +2,7 @@
 
 Pipeline : API images NASA -> IA de texte (Gemini ou autre) -> voix edge-tts -> FFmpeg -> Telegram.
 """
-import array
 import asyncio
-import math
 import json
 import os
 import random
@@ -258,6 +256,28 @@ def subtitle_png(text, path, speaker=None):
     img.save(path)
 
 
+HOOK_Y = 200
+HOOK_H = 640
+
+
+def hook_png(text, path, size=92):
+    """Grosse question d'accroche, texte blanc sur fond sombre arrondi, placée en haut de l'écran."""
+    text = re.sub(r"\s+([?!])", r"\1", text)  # le « ? » reste collé au dernier mot
+    font = load_font(size)
+    img = Image.new("RGBA", (W, HOOK_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    lines = wrap(d, text.upper() if len(text) < 40 else text, font, W - 200)
+    while len(lines) > 5 and size > 60:
+        size -= 8
+        font = load_font(size)
+        lines = wrap(d, text, font, W - 200)
+    block = len(lines) * (size + 18)
+    top = max(20, (HOOK_H - block) // 2)
+    d.rounded_rectangle([40, top - 36, W - 40, top + block + 18], radius=44, fill=(0, 0, 0, 150))
+    draw_lines(d, lines, font, size, top, stroke=9, gap=18)
+    img.save(path)
+
+
 def word_timings(text, events, dur):
     """Début et fin de chaque mot. Utilise les instants donnés par la voix s'ils correspondent au texte,
     sinon répartit le temps selon la longueur des mots."""
@@ -396,7 +416,13 @@ Histoires déjà faites (ne pas répéter) : __HISTORY__
 Règles :
 - Exactement 10 scènes. Chaque scène a une narration de 10 à 16 mots, phrases courtes, claires, sans jargon inutile. Le rythme est rapide.
 - Chaque scène est associée à une image (numéro). Utilise un maximum d'images différentes : deux scènes qui se suivent n'ont jamais la même image.
-- Première phrase = accroche forte qui donne envie de rester.
+- « hook » : une question courte et intrigante (9 mots maximum) affichée en gros au début. La narration de la scène 1 commence
+  par poser cette même question à voix haute, puis enchaîne.
+- « mouvement » de la caméra pour chaque scène, à choisir avec soin selon ce que dit la narration :
+  « zoom_in » seulement quand la narration attire l'attention sur un détail ou un objet précis (3 scènes maximum) ;
+  « zoom_out » quand elle parle de taille, de distance ou d'immensité, pour révéler l'ensemble ;
+  « pan » pour une image large ou un déplacement ; « calme » le reste du temps (mouvement très léger).
+  Ne mets jamais deux scènes de suite avec le même mouvement, sauf « calme ».
 - N'invente AUCUN chiffre, date ou nom. Appuie-toi sur les descriptions fournies et sur des faits très connus et certains.
   En cas de doute, reste qualitatif.
 - N'écris jamais « selon la NASA » ni « la NASA dit » : les explications sont les tiennes. Ne parle d'aucun logo.
@@ -405,7 +431,8 @@ Règles :
 Réponds uniquement avec ce JSON :
 {
   "title": "titre court et accrocheur",
-  "scenes": [{"image": 0, "narration": "texte lu à voix haute"}],
+  "hook": "question d'accroche très courte, 9 mots maximum",
+  "scenes": [{"image": 0, "narration": "texte lu à voix haute", "mouvement": "zoom_in"}],
   "question": {"question": "question finale courte", "option_a": "choix A court", "option_b": "choix B court"},
   "description": "description courte pour la vidéo",
   "hashtags": ["#shorts", "#espace"]
@@ -438,16 +465,25 @@ def clean_text(html):
 
 
 def nasa_search(topic):
-    r = nasa_get(NASA_SEARCH, {"q": topic, "media_type": "image", "page_size": 60})
-    found = []
-    for it in r.json().get("collection", {}).get("items", []):
+    raw = []
+    for page in (1, 2):  # deux pages de résultats : plus de choix, donc moins de répétitions
+        try:
+            r = nasa_get(NASA_SEARCH, {"q": topic, "media_type": "image", "page_size": 60, "page": page})
+            raw += r.json().get("collection", {}).get("items", [])
+        except Exception as e:  # noqa: BLE001
+            if page == 1:
+                raise
+            print(f"  page {page} indisponible : {e}", file=sys.stderr)
+    found, seen = [], set()
+    for it in raw:
         d = (it.get("data") or [{}])[0]
         nasa_id = d.get("nasa_id")
         desc = clean_text(d.get("description"))
         title = clean_text(d.get("title"))
         low = (title + " " + desc).lower()
-        if not nasa_id or len(desc) < 80:
+        if not nasa_id or len(desc) < 80 or nasa_id in seen:
             continue
+        seen.add(nasa_id)
         if "©" in desc or "copyright" in low:  # image possiblement d'un tiers
             continue
         if any(w in low for w in PEOPLE_WORDS):  # personnes identifiables : on évite
@@ -476,6 +512,19 @@ def download_image(url, path):
         return im.size
 
 
+def ahash(path):
+    """Empreinte visuelle 8x8 : deux photos presque identiques ont des empreintes très proches."""
+    with Image.open(path) as im:
+        g = im.convert("L").resize((8, 8))
+    px = list(g.getdata())
+    mean = sum(px) / 64
+    return [1 if v > mean else 0 for v in px]
+
+
+def too_similar(h, others, limit=9):
+    return any(sum(a != b for a, b in zip(h, o)) <= limit for o in others)
+
+
 def colorfulness(path):
     """Saturation moyenne (0 à 255) : une image en noir et blanc est proche de 0."""
     with Image.open(path) as im:
@@ -489,9 +538,9 @@ MIN_COLOR = 25  # en dessous, l'image est considérée comme grise / noir et bla
 def collect_images(topic, used_ids, work, want=10):
     items = nasa_search(topic)
     random.shuffle(items)
-    color, gray = [], []
+    color, gray, hashes = [], [], []
     n = 0
-    for it in items[:50]:
+    for it in items[:90]:
         if it["id"] in used_ids:
             continue
         try:
@@ -506,6 +555,10 @@ def collect_images(topic, used_ids, work, want=10):
             continue
         if min(w, h) < 600:
             continue
+        h = ahash(path)
+        if too_similar(h, hashes):  # presque la même photo qu'une déjà gardée
+            continue
+        hashes.append(h)
         item = {**it, "path": path}
         (color if colorfulness(path) >= MIN_COLOR else gray).append(item)
         if len(color) >= want:
@@ -553,6 +606,39 @@ def story_is_valid(s, n_images):
         return False
 
 
+def spread_images(scenes, n):
+    """Chaque image sert une seule fois tant qu'il en reste ; jamais la même deux scènes de suite."""
+    used = {}
+    prev = None
+    for sc in scenes:
+        k = sc["image"]
+        if used.get(k, 0) > 0 or k == prev:
+            order = sorted(range(n), key=lambda j: (used.get(j, 0), (j - k) % n))
+            k = next((j for j in order if j != prev), k)
+        sc["image"] = k
+        used[k] = used.get(k, 0) + 1
+        prev = k
+
+
+def fix_moves(scenes):
+    """Mouvements de caméra valides ; pas deux fois le même d'affilée (sauf « calme ») ; 3 zoom_in maximum."""
+    if scenes:
+        scenes[0]["mouvement"] = "zoom_in"  # l'accroche démarre par un mouvement vers l'image
+    prev, zoom_ins = None, 0
+    for sc in scenes:
+        m = sc.get("mouvement")
+        if m not in MOVES:
+            m = "calme"
+        if m != "calme" and m == prev:
+            m = "calme"
+        if m == "zoom_in":
+            zoom_ins += 1
+            if zoom_ins > 3:
+                m = "calme"
+        sc["mouvement"] = m
+        prev = m
+
+
 def write_story(fmt, topic, imgs, history):
     listing = "\n".join(
         f"[{k}] {im['title']} ({im['date']}) : {im['description'][:500]}" for k, im in enumerate(imgs)
@@ -570,6 +656,10 @@ def write_story(fmt, topic, imgs, history):
             for k, sc in enumerate(story["scenes"]):
                 sc["image"] = sc["image"] % len(imgs)
                 sc["narration"] = str(sc["narration"]).strip()
+            story["scenes"] = story["scenes"][:10]
+            spread_images(story["scenes"], len(imgs))
+            fix_moves(story["scenes"])
+            story["hook"] = str(story.get("hook") or story["title"]).strip()
             return story
     raise RuntimeError("Le LLM n'a pas renvoyé un scénario valide.")
 
@@ -629,148 +719,66 @@ def endcard_png(question, credit, path):
     img.save(path)
 
 
-# --------------------------------------------------------------------------
-# Le petit cosmonaute (dessiné par le programme, personnage original)
-# --------------------------------------------------------------------------
-CW, CH = 400, 500          # zone de l'animation (en pixels)
-CHAR_Y = 800               # position verticale de la zone dans la vidéo
-_SPRITES = {}
+MOVES = ("zoom_in", "zoom_out", "pan", "calme")
 
 
-def _draw_astronaut(mouth, blink):
-    """mouth : 0 fermée, 1 mi-ouverte, 2 ouverte. blink : yeux fermés."""
-    S = 3
-    w, h = 340 * S, 420 * S
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-
-    def R(x0, y0, x1, y1):
-        return [x0 * S, y0 * S, x1 * S, y1 * S]
-
-    outline = "#9AA7C0"
-    # sac à dos
-    d.rounded_rectangle(R(55, 215, 135, 345), radius=24 * S, fill="#6C7A99", outline="#4B5878", width=3 * S)
-    # jambes et bottes
-    for x in (120, 190):
-        d.rounded_rectangle(R(x, 330, x + 50, 395), radius=18 * S, fill="#F4F6FA", outline=outline, width=3 * S)
-        d.rounded_rectangle(R(x - 4, 378, x + 56, 410), radius=14 * S, fill="#E8742A", outline="#B8571B", width=3 * S)
-    # corps
-    d.rounded_rectangle(R(95, 210, 245, 350), radius=44 * S, fill="#F4F6FA", outline=outline, width=4 * S)
-    d.rounded_rectangle(R(130, 245, 210, 300), radius=14 * S, fill="#E8742A", outline="#B8571B", width=3 * S)
-    d.ellipse(R(145, 258, 165, 278), fill="#FFD400")
-    d.ellipse(R(177, 258, 197, 278), fill="#35C46A")
-    d.rounded_rectangle(R(145, 284, 197, 292), radius=4 * S, fill="#B8571B")
-    # bras
-    d.rounded_rectangle(R(62, 225, 112, 305), radius=24 * S, fill="#F4F6FA", outline=outline, width=4 * S)
-    d.rounded_rectangle(R(228, 225, 278, 305), radius=24 * S, fill="#F4F6FA", outline=outline, width=4 * S)
-    d.ellipse(R(64, 292, 110, 332), fill="#E8742A", outline="#B8571B", width=3 * S)
-    d.ellipse(R(230, 292, 276, 332), fill="#E8742A", outline="#B8571B", width=3 * S)
-    # antenne
-    d.line([(170 * S, 28 * S), (170 * S, 14 * S)], fill=outline, width=5 * S)
-    d.ellipse(R(161, 2, 179, 20), fill="#E8423A", outline="#A82A24", width=2 * S)
-    # casque
-    d.ellipse(R(40, 20, 300, 250), fill="#F4F6FA", outline=outline, width=5 * S)
-    # visière
-    d.rounded_rectangle(R(66, 62, 274, 212), radius=70 * S, fill="#16254A", outline="#0B1530", width=4 * S)
-    d.arc(R(80, 72, 200, 150), start=190, end=265, fill="#6F86C4", width=5 * S)
-    d.ellipse(R(232, 80, 248, 96), fill="#6F86C4")
-    # yeux
-    for cx in (130, 210):
-        if blink:
-            d.arc(R(cx - 18, 118, cx + 18, 148), start=200, end=340, fill="#8FE3FF", width=5 * S)
-        else:
-            d.ellipse(R(cx - 15, 108, cx + 15, 148), fill="#8FE3FF")
-            d.ellipse(R(cx - 7, 118, cx + 9, 138), fill="#0B1530")
-            d.ellipse(R(cx - 2, 120, cx + 4, 126), fill="white")
-    # joues
-    d.ellipse(R(96, 150, 118, 166), fill="#E7708F")
-    d.ellipse(R(222, 150, 244, 166), fill="#E7708F")
-    # bouche
-    if mouth == 0:
-        d.arc(R(150, 152, 190, 180), start=20, end=160, fill="#FFB3C7", width=5 * S)
-    elif mouth == 1:
-        d.ellipse(R(156, 156, 184, 176), fill="#7A1F3D")
-    else:
-        d.ellipse(R(150, 152, 190, 188), fill="#7A1F3D")
-        d.ellipse(R(160, 172, 180, 186), fill="#E7708F")
-    return img.resize((340, 420), Image.LANCZOS)
+def focus_point(path):
+    """Endroit le plus lumineux et coloré de l'image (fraction de la largeur et de la hauteur) :
+    c'est là que la caméra zoome, pour viser l'objet intéressant plutôt que le vide."""
+    with Image.open(path) as im:
+        small = im.convert("RGB").resize((54, 96))
+    hsv = small.convert("HSV")
+    px, hp = small.load(), hsv.load()
+    sx = sy = tot = 0.0
+    for y in range(96):
+        for x in range(54):
+            lum = sum(px[x, y]) / 765.0
+            wgt = (lum * (0.4 + hp[x, y][1] / 255.0)) ** 2
+            sx, sy, tot = sx + wgt * x, sy + wgt * y, tot + wgt
+    if tot <= 0:
+        return 0.5, 0.5
+    fx, fy = sx / tot / 53.0, sy / tot / 95.0
+    return min(max(fx, 0.3), 0.7), min(max(fy, 0.35), 0.65)
 
 
-def astronaut_sprite(mouth, blink):
-    key = (mouth, blink)
-    if key not in _SPRITES:
-        _SPRITES[key] = _draw_astronaut(mouth, blink)
-    return _SPRITES[key]
+def camera(move, frames, focus, idx):
+    """Expressions zoompan (zoom, x, y) : mouvements doux avec départ et arrivée ralentis."""
+    fx, fy = focus
+    p = f"(on/{max(frames - 1, 1)})"
+    ease = f"(3*pow({p},2)-2*pow({p},3))"
+    cx = f"max(0,min(iw-iw/zoom,{fx:.3f}*iw-iw/zoom/2))"
+    cy = f"max(0,min(ih-ih/zoom,{fy:.3f}*ih-ih/zoom/2))"
+    if move == "zoom_in":
+        return f"1.0+0.4*{ease}", cx, cy
+    if move == "zoom_out":
+        return f"1.4-0.4*{ease}", cx, cy
+    if move == "pan":
+        direction = f"{ease}" if idx % 2 == 0 else f"(1-{ease})"
+        return "1.25", f"(iw-iw/zoom)*{direction}", cy
+    return f"1.0+0.08*{ease}", cx, cy
 
 
-def mouth_levels(audio, fps=FPS):
-    """Niveau sonore de la voix (0 à 1) pour chaque image de la vidéo : sert à ouvrir la bouche."""
-    raw = subprocess.check_output(
-        ["ffmpeg", "-v", "error", "-i", str(audio), "-f", "s16le", "-ac", "1", "-ar", "8000", "-"]
-    )
-    pcm = array.array("h")
-    pcm.frombytes(raw[: len(raw) // 2 * 2])
-    step = 8000 // fps
-    rms = []
-    for i in range(0, len(pcm) - step, step):
-        seg = pcm[i:i + step]
-        rms.append((sum(x * x for x in seg) / len(seg)) ** 0.5)
-    if not rms:
-        return []
-    top = sorted(rms)[int(len(rms) * 0.9)] or 1.0
-    lv = [min(r / top, 1.2) for r in rms]
-    return [sum(lv[max(0, i - 1):i + 2]) / len(lv[max(0, i - 1):i + 2]) for i in range(len(lv))]
-
-
-def astronaut_frames(audio, n_frames, t0, out_dir, entrance=False, leave=False):
-    """Écrit les images (PNG transparents) du cosmonaute pour une scène ; t0 = temps déjà écoulé dans la vidéo."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    lv = mouth_levels(audio)
-    for f in range(n_frames):
-        t = f / FPS
-        level = lv[f] if f < len(lv) else 0.0
-        mouth = 0 if level < 0.22 else (1 if level < 0.55 else 2)
-        blink = ((int((t0 + t) * FPS) + 37) % 110) < 4
-        bob = 12 * math.sin(2 * math.pi * (t0 + t) / 2.6)
-        dx = 0.0
-        if entrance and t < 0.6:
-            dx = (1 - min(t / 0.6, 1)) ** 3 * CW
-        if leave and t > n_frames / FPS - 0.4:
-            dx = (1 - max((n_frames / FPS - t) / 0.4, 0)) ** 2 * CW
-        canvas = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
-        canvas.alpha_composite(astronaut_sprite(mouth, blink), (int(30 + dx), int(60 + bob)))
-        canvas.save(out_dir / f"f{f:04d}.png")
-
-
-def build_clip(img, audio, overlays, total, out, idx, char_dir=None):
-    """Zoom lent alterné (entrant / sortant) avec léger travelling, cosmonaute, sous-titres, fondus."""
+def build_clip(img, audio, overlays, total, out, idx, move="calme", focus=(0.5, 0.5)):
+    """Mouvement de caméra choisi pour la scène, sous-titres, fondus."""
     frames = int(total * FPS) + 1
-    rate, base = 0.0005, 1.08
-    z = f"min({base}+{rate}*on,1.3)" if idx % 2 == 0 else f"max(1.3-{rate}*on,{base})"
-    drift = 0.4 if idx % 3 == 0 else -0.4
+    z, x, y = camera(move, frames, focus, idx)
     parts = [
-        f"[0:v]scale=1620:2880,zoompan=z='{z}':x='iw/2-(iw/zoom/2)+{drift}*(on-{frames // 2})':"
-        f"y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS}[v0]"
+        f"[0:v]scale=1620:2880,zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS}[v0]"
     ]
-    cur, first = "v0", 1
-    if char_dir:
-        parts.append(f"[v0][1:v]overlay=x={W - CW}:y={CHAR_Y}:eof_action=pass[vc]")
-        cur, first = "vc", 2
-    for k, (_, a, b, y) in enumerate(overlays):
-        parts.append(f"[{cur}][{k + first}:v]overlay=x=0:y={y}:enable='between(t,{a:.2f},{b:.2f})'[s{k}]")
+    cur = "v0"
+    for k, (_, a, b, oy) in enumerate(overlays):
+        parts.append(f"[{cur}][{k + 1}:v]overlay=x=0:y={oy}:enable='between(t,{a:.2f},{b:.2f})'[s{k}]")
         cur = f"s{k}"
     parts.append(
         f"[{cur}]fade=t=in:st=0:d=0.25,fade=t=out:st={max(total - 0.25, 0):.2f}:d=0.25,format=yuv420p[vout]"
     )
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(img)]
-    if char_dir:
-        cmd += ["-framerate", str(FPS), "-i", str(char_dir / "f%04d.png")]
     for png, *_ in overlays:
         cmd += ["-i", str(png)]
     cmd += ["-i", str(audio)]
     cmd += [
         "-filter_complex", ";".join(parts),
-        "-map", "[vout]", "-map", f"{len(overlays) + first}:a",
+        "-map", "[vout]", "-map", f"{len(overlays) + 1}:a",
         "-af", "apad", "-t", f"{total:.2f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
@@ -840,8 +848,8 @@ def render(story, imgs, work, final):
         verticals.append(v)
     credit = "Images : NASA"
     scenes = story["scenes"]
+    foci = [focus_point(v) for v in verticals]
     clips = []
-    elapsed = 0.0
     for i, sc in enumerate(scenes):
         last = i == len(scenes) - 1
         print(f"  scène {i + 1}/{len(scenes)}")
@@ -864,16 +872,17 @@ def render(story, imgs, work, final):
                 png = work / f"kar_{i}_{g}_{pos}.png"
                 karaoke_png(gwords, pos, png)
                 overlays.append((png, a, b, SUB_Y))
+        if i == 0:  # grosse question d'accroche pendant toute la première scène
+            png = work / "hook.png"
+            hook_png(story["hook"], png)
+            overlays.append((png, 0.0, total, HOOK_Y))
         if last:
             png = work / "endcard.png"
             endcard_png(story["question"], credit, png)
             overlays.append((png, dur + 0.4, total, 0))
 
-        char_dir = work / f"char_{i}"
-        astronaut_frames(audio, int((dur + 0.4) * FPS), elapsed, char_dir, entrance=(i == 0), leave=last)
-        elapsed += total
         clip = work / f"clip_{i}.mp4"
-        build_clip(verticals[sc["image"]], audio, overlays, total, clip, i, char_dir)
+        build_clip(verticals[sc["image"]], audio, overlays, total, clip, i, sc["mouvement"], foci[sc["image"]])
         clips.append(clip)
 
     lst = work / "list.txt"
