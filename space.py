@@ -2,7 +2,9 @@
 
 Pipeline : API images NASA -> IA de texte (Gemini ou autre) -> voix edge-tts -> FFmpeg -> Telegram.
 """
+import array
 import asyncio
+import math
 import json
 import os
 import random
@@ -43,6 +45,12 @@ VOICES = [
     if v.strip()
 ]
 FOOTER = os.environ.get("FOOTER_TEXT", "Dis-le en commentaire")
+STORY_PER_RUN = int(os.environ.get("STORY_PER_RUN", "1"))  # nombre d'épisodes de la série par lancement (0 = aucun)
+STORY_HOOK = os.environ.get("STORY_HOOK", "Reste jusqu'à la fin et dis-moi ce que tu ferais !")
+SHOW_CHARACTERS = os.environ.get("SHOW_CHARACTERS", "1") == "1"
+SERIE_FILE = Path("serie.json")
+CHOIX_FILE = Path("choix.txt")
+MID_TEXT = os.environ.get("MID_TEXT", "Si tu aimes mes histoires, abonne-toi !")
 MUSIC_VOLUME = float(os.environ.get("MUSIC_VOLUME", "0.18"))
 
 W, H = 1080, 1920
@@ -278,6 +286,19 @@ def hook_png(text, path, size=92):
     img.save(path)
 
 
+def mid_png(text, path, size=72):
+    """Bandeau « abonne-toi » affiché au milieu de la vidéo."""
+    font = load_font(size)
+    img = Image.new("RGBA", (W, HOOK_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    lines = wrap(d, text, font, W - 260)
+    block = len(lines) * (size + 14)
+    top = (HOOK_H - block) // 2
+    d.rounded_rectangle([60, top - 34, W - 60, top + block + 12], radius=50, fill="#E62117", outline="white", width=6)
+    draw_lines(d, lines, font, size, top, stroke=4, gap=14)
+    img.save(path)
+
+
 def word_timings(text, events, dur):
     """Début et fin de chaque mot. Utilise les instants donnés par la voix s'ils correspondent au texte,
     sinon répartit le temps selon la longueur des mots."""
@@ -309,7 +330,7 @@ def group_words(n, tokens, max_words=4):
     return groups
 
 
-def karaoke_png(words, active, path, size=72):
+def karaoke_png(words, active, path, size=72, speaker=None, color="#FFD400"):
     """Un groupe de mots, le mot `active` est en jaune."""
     font = load_font(size)
     img = Image.new("RGBA", (W, SUB_H), (0, 0, 0, 0))
@@ -325,7 +346,11 @@ def karaoke_png(words, active, path, size=72):
         cur.append((i, w, tw))
     if cur:
         lines.append((cur, cur_w))
-    y = max(0, (SUB_H - len(lines) * (size + 16)) // 2)
+    label_h = 62 if speaker else 0
+    y = max(0, (SUB_H - label_h - len(lines) * (size + 16)) // 2)
+    if speaker:
+        draw_lines(d, [speaker.upper()], load_font(46), 46, y, fill=color, stroke=6)
+        y += label_h
     for line, lw in lines:
         x = (W - lw) / 2
         for i, w, tw in line:
@@ -664,18 +689,129 @@ def write_story(fmt, topic, imgs, history):
     raise RuntimeError("Le LLM n'a pas renvoyé un scénario valide.")
 
 
+EPISODE_PROMPT = """Tu écris l'épisode __N__ d'une série de shorts verticaux de fiction spatiale (environ 60 secondes), \
+avec les mêmes personnages à chaque épisode. Langue : __LANG__. Ton : __TON__.
+Le vaisseau s'appelle « __VAISSEAU__ ».
+
+Équipage (personnages fixes, respecte leur caractère) :
+__EQUIPE__
+
+Épisodes précédents (résumés) : __RESUMES__
+__CHOIX__
+
+Lieu de l'épisode. Appuie-toi sur ces vraies images pour décrire le décor ; n'affirme rien de scientifiquement faux
+sur ce lieu réel (la fiction, c'est l'aventure de l'équipage) :
+__IMAGES__
+
+Règles :
+- Exactement 12 scènes. Une seule réplique par scène (8 à 16 mots), phrases courtes, rythme rapide, dialogues vivants et drôles.
+- « speaker » = « Narrateur » ou le nom exact d'un personnage de l'équipage. Les trois personnages doivent parler.
+  Le narrateur décrit l'action en très peu de mots, les personnages réagissent.
+- « emotion » = l'émotion de celui qui parle : neutre, content, effrayé ou surpris.
+- Une mésaventure drôle et pleine de suspense dans ce lieu. L'épisode se termine par un dilemme à deux choix (A et B)
+  que l'équipage doit trancher. Ne résous pas le dilemme : la dernière scène le pose.
+- Chaque scène a une image (numéro) ; deux scènes qui se suivent n'ont jamais la même ; « mouvement » : zoom_in
+  (détail, 3 fois maximum), zoom_out (immensité), pan (image large) ou calme.
+- Aucune personne réelle, aucun logo, ne cite pas la NASA. Pas de violence graphique.
+
+Réponds uniquement avec ce JSON :
+{
+  "title": "titre court de l'épisode",
+  "scenes": [{"image": 0, "mouvement": "calme", "speaker": "Narrateur", "emotion": "neutre", "text": "réplique"}],
+  "question": {"question": "le dilemme en une phrase courte", "option_a": "choix A court", "option_b": "choix B court"},
+  "resume": "résumé de l'épisode en deux phrases, pour la suite de la série",
+  "description": "description courte pour la vidéo",
+  "hashtags": ["#shorts", "#espace"]
+}"""
+
+
+def episode_valid(st, team_names):
+    try:
+        return (
+            len(st["scenes"]) >= 9
+            and all(str(sc["text"]).strip() and isinstance(sc["image"], int) for sc in st["scenes"])
+            and st["title"]
+            and st["question"]["question"]
+            and st["question"]["option_a"]
+            and st["question"]["option_b"]
+            and len({sc.get("speaker") for sc in st["scenes"]} & set(team_names)) >= 2
+        )
+    except (KeyError, TypeError):
+        return False
+
+
+def write_episode(topic, imgs, bible, state):
+    team = {c["nom"].lower(): c for c in bible["equipe"]}
+    n = state["episode"] + 1
+    equipe = "\n".join(f"- {c['nom']} ({c['role']}) : {c['caractere']}" for c in bible["equipe"])
+    resumes = " | ".join(f"Ép. {r['n']} : {r['resume']}" for r in state["resumes"][-8:]) or "aucun (premier épisode)"
+    if state.get("options"):
+        letter = read_choice(n)
+        source = "les spectateurs"
+        if not letter:
+            letter, source = random.choice("AB"), "le hasard (ne dis pas que ce sont les spectateurs qui ont choisi)"
+        chosen = state["options"][letter]
+        choix = (
+            f"Choix fait à la fin de l'épisode précédent : « {chosen} » (décidé par {source}). Commence en montrant "
+            f"la conséquence de ce choix, avec un très court rappel de la situation."
+        )
+    else:
+        choix = "C'est le premier épisode : présente l'équipage et son caractère en action."
+    listing = "\n".join(
+        f"[{k}] {im['title']} : {im['description'][:350]}" for k, im in enumerate(imgs)
+    )
+    prompt = (
+        EPISODE_PROMPT.replace("__N__", str(n)).replace("__LANG__", LANGUAGE).replace("__TON__", bible["ton"])
+        .replace("__VAISSEAU__", bible["nom_vaisseau"]).replace("__EQUIPE__", equipe)
+        .replace("__RESUMES__", resumes).replace("__CHOIX__", choix).replace("__IMAGES__", listing)
+    )
+    for _ in range(3):
+        st = ask_llm(prompt)
+        if not episode_valid(st, [c["nom"] for c in bible["equipe"]]):
+            continue
+        scenes = []
+        for sc in st["scenes"][:12]:
+            c = team.get(str(sc.get("speaker", "")).strip().lower())
+            emotion = sc.get("emotion") if sc.get("emotion") in EMOTIONS else "neutre"
+            line = {
+                "image": sc["image"] % len(imgs), "mouvement": sc.get("mouvement"),
+                "narration": str(sc["text"]).strip(), "emotion": emotion,
+                "speaker": c["nom"] if c else NARRATEUR,
+            }
+            if c:
+                line.update(char=c, voices=c["voix"], hauteur=c.get("hauteur", "+0Hz"), speaker_label=c["nom"],
+                            color=c["combinaison"] if c["combinaison"] != "#2F6FDE" else "#7FB2FF",
+                            side="left" if bible["equipe"].index(c) % 2 else "right")
+            scenes.append(line)
+        # scène d'ouverture fixe : numéro de l'épisode + « reste jusqu'à la fin »
+        scenes.insert(0, {
+            "image": scenes[0]["image"], "mouvement": "zoom_in", "speaker": NARRATEUR, "emotion": "neutre",
+            "narration": f"Épisode {n}. Reste jusqu'à la fin, et dis-moi en commentaire ce que tu ferais !",
+        })
+        spread_images(scenes, len(imgs))
+        fix_moves(scenes)
+        return {
+            "title": st["title"], "hook": STORY_HOOK, "scenes": scenes, "question": st["question"],
+            "description": st.get("description", ""), "hashtags": st.get("hashtags", ["#shorts", "#espace"]),
+            "resume": st.get("resume", st["title"]), "credit": "Histoire fictive · Images : NASA", "episode": n,
+        }
+    raise RuntimeError("Le LLM n'a pas renvoyé un épisode valide.")
+
+
 # --------------------------------------------------------------------------
 # 3. Voix de femme, carte finale, montage
 # --------------------------------------------------------------------------
-async def tts(text, path):
-    """Écrit la voix dans `path` et renvoie les instants de chaque mot [(mot, début, fin)] si la voix les donne."""
+async def tts(text, path, voices=None, pitch="+0Hz"):
+    """Écrit la voix dans `path` et renvoie les instants de chaque mot [(mot, début, fin)] si la voix les donne.
+    `voices` : voix à essayer en premier (personnage) ; sinon la voix de la chaîne."""
     last = None
-    for voice in list(VOICES):
+    custom = list(voices or [])
+    for voice in custom + [v for v in VOICES if v not in custom]:
         try:
             try:
-                com = edge_tts.Communicate(text, voice, rate="-3%", boundary="WordBoundary")
+                com = edge_tts.Communicate(text, voice, rate="-3%", pitch=pitch, boundary="WordBoundary")
             except TypeError:  # ancienne version d'edge-tts : pas de paramètre boundary
-                com = edge_tts.Communicate(text, voice, rate="-3%")
+                com = edge_tts.Communicate(text, voice, rate="-3%", pitch=pitch)
             words = []
             with open(path, "wb") as f:
                 async for chunk in com.stream():
@@ -686,7 +822,7 @@ async def tts(text, path):
                         words.append((chunk["text"], a, a + chunk["duration"] / 1e7))
             if path.stat().st_size == 0:
                 raise RuntimeError("fichier audio vide")
-            if voice != VOICES[0]:  # la voix qui marche passe en premier
+            if not custom and voice != VOICES[0]:  # la voix de la chaîne qui marche passe en premier
                 VOICES.remove(voice)
                 VOICES.insert(0, voice)
             return words
@@ -717,6 +853,206 @@ def endcard_png(question, credit, path):
     d.text(((W - tw) / 2, by0 + 32), label, font=fb, fill="white")
     draw_lines(d, [credit], fc, 40, H - 220, fill="#cccccc", stroke=4)
     img.save(path)
+
+
+# --------------------------------------------------------------------------
+# La série : équipage, personnages dessinés par le programme, épisodes
+# --------------------------------------------------------------------------
+NARRATEUR = "Narrateur"
+EMOTIONS = ("neutre", "content", "effrayé", "surpris")
+CW, CH = 400, 500   # zone d'animation d'un personnage
+CHAR_Y = 800
+
+DEFAULT_SERIE = {
+    "nom_vaisseau": "l'Étincelle",
+    "ton": "aventure et comédie : de l'humour, du suspense, des catastrophes ridicules mais jamais gore",
+    "equipe": [
+        {"nom": "Rémi", "genre": "m", "role": "commandant",
+         "caractere": "prudent, sérieux, soupire souvent, déteste prendre des risques",
+         "voix": ["fr-FR-HenriNeural", "fr-FR-RemyMultilingualNeural"], "hauteur": "-4Hz",
+         "combinaison": "#2F6FDE", "peau": "#E9B791", "cheveux": "#3B2A20", "coiffure": "court"},
+        {"nom": "Léa", "genre": "f", "role": "ingénieure",
+         "caractere": "maligne, sarcastique, répare tout avec presque rien, a toujours un plan",
+         "voix": ["fr-FR-DeniseNeural", "fr-FR-EloiseNeural"], "hauteur": "+6Hz",
+         "combinaison": "#E8742A", "peau": "#C98F6A", "cheveux": "#1B1B1B", "coiffure": "long"},
+        {"nom": "Tom", "genre": "m", "role": "stagiaire",
+         "caractere": "débutant maladroit et enthousiaste, appuie sur le mauvais bouton, mais a parfois de la chance",
+         "voix": ["fr-FR-RemyMultilingualNeural", "fr-FR-HenriNeural"], "hauteur": "+8Hz",
+         "combinaison": "#2FA866", "peau": "#F2CBA5", "cheveux": "#B5651D", "coiffure": "court"},
+    ],
+}
+
+
+def load_bible():
+    """Équipage : serie.json s'il existe (modifiable par toi), sinon l'équipage par défaut."""
+    bible = json.loads(json.dumps(DEFAULT_SERIE))
+    try:
+        user = json.loads(SERIE_FILE.read_text(encoding="utf-8"))
+        for k in ("nom_vaisseau", "ton"):
+            if user.get(k):
+                bible[k] = user[k]
+        if user.get("equipe"):
+            base = {c["nom"]: c for c in DEFAULT_SERIE["equipe"]}
+            team = []
+            for c in user["equipe"]:
+                merged = dict(base.get(c.get("nom"), DEFAULT_SERIE["equipe"][len(team) % 3]))
+                merged.update(c)
+                team.append(merged)
+            bible["equipe"] = team
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return bible
+
+
+def read_choice(next_episode):
+    """Choix des spectateurs pour l'épisode `next_episode` dans choix.txt (ex. « 13:B »)."""
+    try:
+        for line in CHOIX_FILE.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^\s*(\d+)\s*[:=\-]\s*([ABab])\b", line)
+            if m and int(m.group(1)) == next_episode:
+                return m.group(2).upper()
+    except OSError:
+        pass
+    return None
+
+
+_SPRITES = {}
+
+
+def _draw_character(c, emotion, mouth):
+    """Cosmonaute dessiné avec un visage humain visible derrière la visière."""
+    S = 3
+    w, h = 340 * S, 420 * S
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    def R(x0, y0, x1, y1):
+        return [x0 * S, y0 * S, x1 * S, y1 * S]
+
+    suit, skin, hair = c["combinaison"], c["peau"], c["cheveux"]
+    dark = "#22304F"
+    outline = "#9AA7C0"
+    # jambes et bottes
+    for x in (120, 190):
+        d.rounded_rectangle(R(x, 330, x + 50, 395), radius=18 * S, fill=suit, outline=dark, width=3 * S)
+        d.rounded_rectangle(R(x - 4, 378, x + 56, 410), radius=14 * S, fill="#3A3F52", outline=dark, width=3 * S)
+    # corps, bras, gants
+    d.rounded_rectangle(R(95, 210, 245, 350), radius=44 * S, fill=suit, outline=dark, width=4 * S)
+    d.rounded_rectangle(R(62, 225, 112, 305), radius=24 * S, fill=suit, outline=dark, width=4 * S)
+    d.rounded_rectangle(R(228, 225, 278, 305), radius=24 * S, fill=suit, outline=dark, width=4 * S)
+    d.ellipse(R(64, 292, 110, 332), fill="#F4F6FA", outline=outline, width=3 * S)
+    d.ellipse(R(230, 292, 276, 332), fill="#F4F6FA", outline=outline, width=3 * S)
+    # écusson avec l'initiale
+    d.rounded_rectangle(R(130, 255, 210, 305), radius=14 * S, fill="#F4F6FA", outline=dark, width=3 * S)
+    f = load_font(40 * S)
+    ini = c["nom"][0].upper()
+    tw = d.textlength(ini, font=f)
+    d.text((170 * S - tw / 2, 258 * S), ini, font=f, fill=dark)
+    # cheveux longs derrière le visage
+    if c.get("coiffure") == "long":
+        d.ellipse(R(74, 90, 126, 230), fill=hair)
+        d.ellipse(R(214, 90, 266, 230), fill=hair)
+    # casque
+    d.ellipse(R(40, 20, 300, 250), fill="#F4F6FA", outline=outline, width=5 * S)
+    d.ellipse(R(62, 44, 278, 232), fill="#DCEBFA", outline=dark, width=3 * S)
+    # visage
+    d.ellipse(R(88, 100, 252, 226), fill=skin)
+    d.pieslice(R(84, 64, 256, 190), start=180, end=360, fill=hair)
+    if c.get("coiffure") == "long":
+        d.rectangle(R(84, 126, 100, 190), fill=hair)
+        d.rectangle(R(240, 126, 256, 190), fill=hair)
+    d.ellipse(R(88, 100, 252, 226), outline=None)
+    # yeux
+    big = emotion in ("effrayé", "surpris")
+    for cx in (132, 208):
+        if emotion == "content":
+            d.arc(R(cx - 17, 138, cx + 17, 166), start=200, end=340, fill="#2A1A12", width=5 * S)
+        else:
+            r = 19 if big else 15
+            d.ellipse(R(cx - r, 144 - r, cx + r, 144 + r + 4), fill="white", outline="#2A1A12", width=2 * S)
+            pr = 5 if emotion == "effrayé" else 8
+            d.ellipse(R(cx - pr, 146 - pr, cx + pr, 146 + pr), fill="#2A1A12")
+            d.ellipse(R(cx - 2, 141 - 2, cx + 3, 141 + 3), fill="white")
+    # sourcils
+    if emotion == "effrayé":
+        d.line([(112 * S, 112 * S), (148 * S, 102 * S)], fill=hair, width=6 * S)
+        d.line([(228 * S, 112 * S), (192 * S, 102 * S)], fill=hair, width=6 * S)
+    elif emotion == "surpris":
+        d.arc(R(112, 96, 152, 116), start=200, end=340, fill=hair, width=6 * S)
+        d.arc(R(188, 96, 228, 116), start=200, end=340, fill=hair, width=6 * S)
+    else:
+        y0 = 118 if emotion == "content" else 122
+        d.line([(112 * S, y0 * S), (150 * S, (y0 - 4) * S)], fill=hair, width=6 * S)
+        d.line([(228 * S, y0 * S), (190 * S, (y0 - 4) * S)], fill=hair, width=6 * S)
+    # nez et joues
+    d.arc(R(160, 158, 182, 184), start=20, end=160, fill="#9C6B4F", width=3 * S)
+    d.ellipse(R(104, 176, 126, 192), fill="#E39A9A")
+    d.ellipse(R(214, 176, 236, 192), fill="#E39A9A")
+    # bouche : l'émotion donne la forme, `mouth` l'ouvre quand le personnage parle
+    lip, inside = "#B04A5F", "#6E1D33"
+    if emotion == "effrayé":
+        d.ellipse(R(150, 190, 190, 218 + mouth * 4), fill=inside, outline=lip, width=3 * S)
+    elif emotion == "surpris":
+        d.ellipse(R(155, 190, 185, 216 + mouth * 4), fill=inside, outline=lip, width=3 * S)
+    elif mouth == 0:
+        if emotion == "content":
+            d.arc(R(142, 180, 198, 212), start=15, end=165, fill=lip, width=5 * S)
+        else:
+            d.line([(150 * S, 200 * S), (190 * S, 200 * S)], fill=lip, width=5 * S)
+    elif mouth == 1:
+        d.ellipse(R(152, 192, 188, 210), fill=inside, outline=lip, width=3 * S)
+    else:
+        d.ellipse(R(148, 190, 192, 218), fill=inside, outline=lip, width=3 * S)
+        d.ellipse(R(158, 206, 182, 216), fill="#E7708F")
+    # reflet de la visière
+    d.arc(R(70, 54, 210, 150), start=195, end=262, fill="#FFFFFF", width=5 * S)
+    return img.resize((340, 420), Image.LANCZOS)
+
+
+def character_sprite(c, emotion, mouth):
+    key = (c["nom"], c["combinaison"], emotion, mouth)
+    if key not in _SPRITES:
+        _SPRITES[key] = _draw_character(c, emotion, mouth)
+    return _SPRITES[key]
+
+
+def mouth_levels(audio, fps=FPS):
+    """Niveau sonore de la voix (0 à 1) pour chaque image de la vidéo : sert à ouvrir la bouche."""
+    raw = subprocess.check_output(
+        ["ffmpeg", "-v", "error", "-i", str(audio), "-f", "s16le", "-ac", "1", "-ar", "8000", "-"]
+    )
+    pcm = array.array("h")
+    pcm.frombytes(raw[: len(raw) // 2 * 2])
+    step = 8000 // fps
+    rms = []
+    for i in range(0, len(pcm) - step, step):
+        seg = pcm[i:i + step]
+        rms.append((sum(x * x for x in seg) / len(seg)) ** 0.5)
+    if not rms:
+        return []
+    top = sorted(rms)[int(len(rms) * 0.9)] or 1.0
+    lv = [min(r / top, 1.2) for r in rms]
+    return [sum(lv[max(0, i - 1):i + 2]) / len(lv[max(0, i - 1):i + 2]) for i in range(len(lv))]
+
+
+def character_frames(c, emotion, audio, n_frames, t0, out_dir, side="right", entrance=False):
+    """Images (PNG transparents) du personnage qui parle : bouche synchronisée sur la voix, clignement, flottement."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lv = mouth_levels(audio)
+    sign = 1 if side == "right" else -1
+    for f in range(n_frames):
+        t = f / FPS
+        level = lv[f] if f < len(lv) else 0.0
+        mouth = 0 if level < 0.22 else (1 if level < 0.55 else 2)
+        bob = 10 * math.sin(2 * math.pi * (t0 + t) / 2.6)
+        dx = 0.0
+        if entrance and t < 0.35:
+            dx = sign * (1 - min(t / 0.35, 1)) ** 3 * CW
+        emo = emotion
+        sprite = character_sprite(c, emo, mouth)
+        canvas = Image.new("RGBA", (CW, CH), (0, 0, 0, 0))
+        canvas.alpha_composite(sprite, (int(30 + dx), int(60 + bob)))
+        canvas.save(out_dir / f"f{f:04d}.png")
 
 
 MOVES = ("zoom_in", "zoom_out", "pan", "calme")
@@ -758,27 +1094,32 @@ def camera(move, frames, focus, idx):
     return f"1.0+0.08*{ease}", cx, cy
 
 
-def build_clip(img, audio, overlays, total, out, idx, move="calme", focus=(0.5, 0.5)):
+def build_clip(img, audio, overlays, total, out, idx, move="calme", focus=(0.5, 0.5), char_dir=None, char_x=0):
     """Mouvement de caméra choisi pour la scène, sous-titres, fondus."""
     frames = int(total * FPS) + 1
     z, x, y = camera(move, frames, focus, idx)
     parts = [
         f"[0:v]scale=1620:2880,zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS}[v0]"
     ]
-    cur = "v0"
+    cur, first = "v0", 1
+    if char_dir:
+        parts.append(f"[v0][1:v]overlay=x={char_x}:y={CHAR_Y}:eof_action=pass[vc]")
+        cur, first = "vc", 2
     for k, (_, a, b, oy) in enumerate(overlays):
-        parts.append(f"[{cur}][{k + 1}:v]overlay=x=0:y={oy}:enable='between(t,{a:.2f},{b:.2f})'[s{k}]")
+        parts.append(f"[{cur}][{k + first}:v]overlay=x=0:y={oy}:enable='between(t,{a:.2f},{b:.2f})'[s{k}]")
         cur = f"s{k}"
     parts.append(
         f"[{cur}]fade=t=in:st=0:d=0.25,fade=t=out:st={max(total - 0.25, 0):.2f}:d=0.25,format=yuv420p[vout]"
     )
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(img)]
+    if char_dir:
+        cmd += ["-framerate", str(FPS), "-i", str(char_dir / "f%04d.png")]
     for png, *_ in overlays:
         cmd += ["-i", str(png)]
     cmd += ["-i", str(audio)]
     cmd += [
         "-filter_complex", ";".join(parts),
-        "-map", "[vout]", "-map", f"{len(overlays) + 1}:a",
+        "-map", "[vout]", "-map", f"{len(overlays) + first}:a",
         "-af", "apad", "-t", f"{total:.2f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
@@ -846,15 +1187,16 @@ def render(story, imgs, work, final):
         v = work / f"vertical_{k}.png"
         to_vertical(im["path"], v)
         verticals.append(v)
-    credit = "Images : NASA"
+    credit = story.get("credit", "Images : NASA")
     scenes = story["scenes"]
     foci = [focus_point(v) for v in verticals]
     clips = []
+    elapsed = 0.0
     for i, sc in enumerate(scenes):
         last = i == len(scenes) - 1
         print(f"  scène {i + 1}/{len(scenes)}")
         audio = work / f"voice_{i}.mp3"
-        events = asyncio.run(tts(sc["narration"], audio))
+        events = asyncio.run(tts(sc["narration"], audio, sc.get("voices"), sc.get("hauteur", "+0Hz")))
         dur = audio_duration(audio)
         total = dur + (5.0 if last else 0.4)
 
@@ -870,19 +1212,33 @@ def render(story, imgs, work, final):
                 if j == len(timing) - 1:
                     b = dur + 0.3
                 png = work / f"kar_{i}_{g}_{pos}.png"
-                karaoke_png(gwords, pos, png)
+                karaoke_png(gwords, pos, png, speaker=sc.get("speaker_label"), color=sc.get("color", "#FFD400"))
                 overlays.append((png, a, b, SUB_Y))
         if i == 0:  # grosse question d'accroche pendant toute la première scène
             png = work / "hook.png"
             hook_png(story["hook"], png)
             overlays.append((png, 0.0, total, HOOK_Y))
+        if MID_TEXT and i == len(scenes) // 2:  # au milieu de la vidéo : appel à s'abonner
+            png = work / "mid.png"
+            mid_png(MID_TEXT, png)
+            overlays.append((png, 0.3, min(total, 4.3), HOOK_Y))
         if last:
             png = work / "endcard.png"
             endcard_png(story["question"], credit, png)
             overlays.append((png, dur + 0.4, total, 0))
 
+        char_dir, char_x = None, 0
+        if SHOW_CHARACTERS and sc.get("char"):
+            char_dir = work / f"char_{i}"
+            side = sc.get("side", "right")
+            new_speaker = i == 0 or scenes[i - 1].get("speaker") != sc.get("speaker")
+            character_frames(sc["char"], sc.get("emotion", "neutre"), audio, int((dur + 0.4) * FPS),
+                             elapsed, char_dir, side, entrance=new_speaker)
+            char_x = W - CW if side == "right" else 0
+        elapsed += total
         clip = work / f"clip_{i}.mp4"
-        build_clip(verticals[sc["image"]], audio, overlays, total, clip, i, sc["mouvement"], foci[sc["image"]])
+        build_clip(verticals[sc["image"]], audio, overlays, total, clip, i, sc["mouvement"], foci[sc["image"]],
+                   char_dir, char_x)
         clips.append(clip)
 
     lst = work / "list.txt"
@@ -909,42 +1265,65 @@ def load_history():
         return []
 
 
+SERIE_STATE = {"episode": 0, "resumes": [], "options": None}
+
+
 def save_history(history):
-    HISTORY.write_text(json.dumps(history[-20000:], ensure_ascii=False, indent=1), encoding="utf-8")
+    """L'état de la série est gardé dans le même fichier (dernière ligne), ce qui évite un fichier de plus."""
+    rows = [h for h in history if "serie_state" not in h][-20000:]
+    rows.append({"serie_state": SERIE_STATE})
+    HISTORY.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def main():
+    global SERIE_STATE
     OUT.mkdir(exist_ok=True)
     history = load_history()
+    for h in history:
+        if "serie_state" in h:
+            SERIE_STATE = {**SERIE_STATE, **h["serie_state"]}
+    history = [h for h in history if "serie_state" not in h]
+    bible = load_bible()
     used_ids = {h["id"] for h in history if "id" in h}
     titles = list(dict.fromkeys(h["title"] for h in history if "title" in h))
     n = VIDEOS_PER_RUN
+    n_story = min(STORY_PER_RUN, n // 2) if n >= 2 else 0  # les épisodes passent en dernier
     topics = random.sample(TOPICS, min(n, len(TOPICS)))
     formats = list(FORMATS)
     random.shuffle(formats)
 
     made = 0
     for i in range(n):
+        is_story = i >= n - n_story
         topic, fmt = topics[i % len(topics)], formats[i % len(formats)]
-        print(f"Short {i + 1}/{n} : {topic} ({fmt})")
+        print(f"Short {i + 1}/{n} : {topic} ({'épisode de la série' if is_story else fmt})")
         work = OUT / f"work_{i + 1}"
         try:
             work.mkdir(parents=True, exist_ok=True)
             imgs = collect_images(topic, used_ids, work)
-            story = write_story(fmt, topic, imgs, titles)
+            if is_story:
+                story = write_episode(topic, imgs, bible, SERIE_STATE)
+            else:
+                story = write_story(fmt, topic, imgs, titles)
             print(f"  « {story['title']} »")
             final = OUT / f"space_{i + 1}.mp4"
             render(story, imgs, work, final)
             ids = ", ".join(im["id"] for im in imgs)
+            head = f"Épisode {story['episode']} : {story['title']}" if is_story else story["title"]
             caption = (
-                f"{story['title']}\n\n{story.get('description', '')}\n\n{' '.join(story.get('hashtags', []))}"
-                f"\n\nImages : NASA ({ids})"
+                f"{head}\n\n{story.get('description', '')}\n\n{' '.join(story.get('hashtags', []))}"
+                + ("\n\nHistoire fictive." if is_story else "")
+                + f"\n\nImages : NASA ({ids})"
             )
             send_telegram(final, caption)
             for im in imgs:
                 history.append({"id": im["id"], "title": story["title"], "topic": topic})
                 used_ids.add(im["id"])
             titles.append(story["title"])
+            if is_story:
+                SERIE_STATE["episode"] = story["episode"]
+                SERIE_STATE["resumes"] = (SERIE_STATE["resumes"] + [{"n": story["episode"], "resume": story["resume"]}])[-12:]
+                SERIE_STATE["options"] = {"A": story["question"]["option_a"], "B": story["question"]["option_b"]}
             save_history(history)
             made += 1
         except Exception as e:  # noqa: BLE001
