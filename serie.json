@@ -1,0 +1,51 @@
+{
+  "nom_vaisseau": "l'Étincelle",
+  "ton": "aventure et comédie : de l'humour, du suspense, des catastrophes ridicules mais jamais gore",
+  "equipe": [
+    {
+      "nom": "Rémi",
+      "genre": "m",
+      "role": "commandant",
+      "caractere": "prudent, sérieux, soupire souvent, déteste prendre des risques",
+      "voix": [
+        "fr-FR-HenriNeural",
+        "fr-FR-RemyMultilingualNeural"
+      ],
+      "hauteur": "-4Hz",
+      "combinaison": "#2F6FDE",
+      "peau": "#E9B791",
+      "cheveux": "#3B2A20",
+      "coiffure": "court"
+    },
+    {
+      "nom": "Léa",
+      "genre": "f",
+      "role": "ingénieure",
+      "caractere": "maligne, sarcastique, répare tout avec presque rien, a toujours un plan",
+      "voix": [
+        "fr-FR-DeniseNeural",
+        "fr-FR-EloiseNeural"
+      ],
+      "hauteur": "+6Hz",
+      "combinaison": "#E8742A",
+      "peau": "#C98F6A",
+      "cheveux": "#1B1B1B",
+      "coiffure": "long"
+    },
+    {
+      "nom": "Tom",
+      "genre": "m",
+      "role": "stagiaire",
+      "caractere": "débutant maladroit et enthousiaste, appuie sur le mauvais bouton, mais a parfois de la chance",
+      "voix": [
+        "fr-FR-RemyMultilingualNeural",
+        "fr-FR-HenriNeural"
+      ],
+      "hauteur": "+8Hz",
+      "combinaison": "#2FA866",
+      "peau": "#F2CBA5",
+      "cheveux": "#B5651D",
+      "coiffure": "court"
+    }
+  ]
+}
