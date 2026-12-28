@@ -4,6 +4,7 @@ Pipeline : API images NASA -> IA de texte (Gemini ou autre) -> voix edge-tts -> 
 """
 import array
 import asyncio
+import datetime
 import math
 import json
 import os
@@ -45,11 +46,12 @@ VOICES = [
     if v.strip()
 ]
 FOOTER = os.environ.get("FOOTER_TEXT", "Dis-le en commentaire")
-STORY_PER_RUN = int(os.environ.get("STORY_PER_RUN", "1"))  # nombre d'épisodes de la série par lancement (0 = aucun)
+STORY_PER_RUN = int(os.environ.get("STORY_PER_RUN", "0"))  # nombre d'épisodes de la série par lancement (0 = aucun)
 STORY_HOOK = os.environ.get("STORY_HOOK", "Reste jusqu'à la fin et dis-moi ce que tu ferais !")
 SHOW_CHARACTERS = os.environ.get("SHOW_CHARACTERS", "1") == "1"
 SERIE_FILE = Path("serie.json")
 CHOIX_FILE = Path("choix.txt")
+DISCLOSURE = os.environ.get("DISCLOSURE", "Texte et voix réalisés avec des outils d'IA.")
 MID_TEXT = os.environ.get("MID_TEXT", "Si tu aimes mes histoires, abonne-toi !")
 MUSIC_VOLUME = float(os.environ.get("MUSIC_VOLUME", "0.18"))
 
@@ -268,7 +270,7 @@ HOOK_Y = 200
 HOOK_H = 640
 
 
-def hook_png(text, path, size=92):
+def hook_png(text, path, size=92, tag=None):
     """Grosse question d'accroche, texte blanc sur fond sombre arrondi, placée en haut de l'écran."""
     text = re.sub(r"\s+([?!])", r"\1", text)  # le « ? » reste collé au dernier mot
     font = load_font(size)
@@ -279,9 +281,12 @@ def hook_png(text, path, size=92):
         size -= 8
         font = load_font(size)
         lines = wrap(d, text, font, W - 200)
+    tag_h = 70 if tag else 0
     block = len(lines) * (size + 18)
-    top = max(20, (HOOK_H - block) // 2)
-    d.rounded_rectangle([40, top - 36, W - 40, top + block + 18], radius=44, fill=(0, 0, 0, 150))
+    top = max(20 + tag_h, (HOOK_H - block) // 2)
+    d.rounded_rectangle([40, top - 36 - tag_h, W - 40, top + block + 18], radius=44, fill=(0, 0, 0, 150))
+    if tag:
+        draw_lines(d, [tag], load_font(44), 44, top - tag_h - 6, fill="#FFD400", stroke=5)
     draw_lines(d, lines, font, size, top, stroke=9, gap=18)
     img.save(path)
 
@@ -412,6 +417,25 @@ TOPICS = [
 PEOPLE_WORDS = ("astronaut", "crew", "commander", "portrait", "cosmonaut")
 
 FORMATS = {
+    "anecdote": (
+        "« Le fait que personne ne connaît » : UNE anecdote vraie, surprenante et vérifiable, en rapport avec le sujet "
+        "et les images. L'accroche est la surprise elle-même, formulée comme une question ou une affirmation choc. "
+        "L'intensité monte de scène en scène ; la chute est le détail le plus étonnant."
+    ),
+    "mythe": (
+        "« Mythe ou réalité ? » : prends UNE idée reçue répandue liée au sujet et dont la réponse est CERTAINE. "
+        "La scène 1 la pose, le suspense dure jusqu'à la scène 4 ou 5 qui donne un verdict clair (mythe, réalité ou "
+        "« en partie »), puis deux scènes expliquent pourquoi."
+    ),
+    "etsi": (
+        "« Et si… ? » : une question hypothétique simple liée au sujet. Réponds par étapes, avec des conséquences "
+        "plausibles et prudentes ; dis clairement que c'est une hypothèse ; n'invente aucun chiffre précis."
+    ),
+    "mission": (
+        "« La vraie histoire » : raconte un moment marquant et RÉEL d'une mission spatiale liée au sujet (un problème, "
+        "une solution, une découverte) comme une mini-histoire : situation, complication, dénouement. Reste sur des "
+        "faits certains et très connus ; n'invente aucune réplique ni aucun détail ; si tu doutes d'un détail, omets-le."
+    ),
     "decouverte": (
         "« Ce que tu regardes vraiment » : explique ce que l'image montre et que l'œil ne voit pas "
         "(taille réelle, distance, nature de l'objet, ce qui s'y passe). La scène 1 pose une énigme sur l'image."
@@ -427,7 +451,20 @@ FORMATS = {
     ),
 }
 
-PROMPT = """Tu es auteur de shorts verticaux de vulgarisation scientifique sur l'espace (environ 50 secondes), \
+FORMAT_TAGS = {
+    "anecdote": "ANECDOTE SPATIALE N°{n}", "mythe": "MYTHE OU RÉALITÉ ?", "etsi": "ET SI… ?",
+    "mission": "LA VRAIE HISTOIRE", "decouverte": "CE QUE TU REGARDES VRAIMENT", "echelle": "L'ÉCHELLE",
+    "quiz": "QUIZ ESPACE",
+}
+ROTATING = ["mythe", "etsi", "mission"]  # la 2e vidéo du jour change de format chaque jour
+EXPLAIN = ["decouverte", "echelle", "quiz"]
+MISSION_TOPICS = [
+    "Voyager", "Cassini Saturn", "Perseverance rover", "Curiosity rover", "Juno Jupiter", "New Horizons",
+    "Parker Solar Probe", "Hubble Space Telescope", "James Webb telescope", "OSIRIS-REx", "Ingenuity helicopter",
+    "Apollo lunar surface", "International Space Station", "Rosetta comet", "Dawn spacecraft", "Space Shuttle",
+]
+
+PROMPT = """Tu es auteur de shorts verticaux de vulgarisation scientifique sur l'espace (environ 30 secondes), \
 racontés par une voix de femme posée et curieuse.
 Langue : __LANG__. Tutoie le spectateur.
 Sujet : __TOPIC__
@@ -439,8 +476,13 @@ __IMAGES__
 Histoires déjà faites (ne pas répéter) : __HISTORY__
 
 Règles :
-- Exactement 10 scènes. Chaque scène a une narration de 10 à 16 mots, phrases courtes, claires, sans jargon inutile. Le rythme est rapide.
-- Chaque scène est associée à une image (numéro). Utilise un maximum d'images différentes : deux scènes qui se suivent n'ont jamais la même image.
+- Exactement 7 scènes. Chaque scène a une narration de 9 à 14 mots, phrases courtes, claires, sans jargon inutile. Rythme rapide.
+- Construction : scène 1 = l'accroche, sans « salut » ni présentation ; scènes 2 à 4 = trois éléments dont l'intensité monte ;
+  scène 5 = le moment le plus surprenant ; scène 6 = l'explication ou la conséquence ; scène 7 = une phrase finale qui renvoie
+  à la question du début, pour que le spectateur ait envie de revoir la vidéo. Une seule idée dans toute la vidéo.
+- Chaque scène est associée à une image (numéro) qui doit correspondre à ce que dit la narration : choisis l'image dont la
+  description colle le mieux. Si aucune image ne montre ce dont tu parles, reste sur ce que les images montrent vraiment.
+  Deux scènes qui se suivent n'ont jamais la même image ; utilise un maximum d'images différentes.
 - « hook » : une question courte et intrigante (9 mots maximum) affichée en gros au début. La narration de la scène 1 commence
   par poser cette même question à voix haute, puis enchaîne.
 - « mouvement » de la caméra pour chaque scène, à choisir avec soin selon ce que dit la narration :
@@ -462,6 +504,25 @@ Réponds uniquement avec ce JSON :
   "description": "description courte pour la vidéo",
   "hashtags": ["#shorts", "#espace"]
 }"""
+
+CHECK_PROMPT = """Tu es vérificateur de faits pour une vidéo de vulgarisation sur l'espace. Voici le texte d'un short
+(une narration par scène) et les descriptions des images disponibles.
+
+Titre : __TITLE__
+Accroche : __HOOK__
+Narrations :
+__SCENES__
+
+Descriptions des images :
+__IMAGES__
+
+Pour chaque scène, vérifie que CHAQUE affirmation est vraie et certaine. Une affirmation fausse, douteuse, trop précise
+(chiffre exact, date, nom) ou impossible à vérifier est réécrite sans elle, en gardant le même style, une longueur de 9 à
+14 mots et l'intérêt de la scène. Un chiffre sûr est arrondi avec « environ ». Ne change PAS ce qui est correct.
+Pour un format « mythe ou réalité », vérifie surtout que le verdict est exact ; s'il est faux, corrige-le.
+
+Réponds uniquement avec ce JSON :
+{"hook": "accroche corrigée ou identique", "scenes": [{"i": 0, "narration": "texte corrigé ou identique", "modifie": false}]}"""
 
 
 # --------------------------------------------------------------------------
@@ -620,7 +681,7 @@ def to_vertical(src, dst):
 def story_is_valid(s, n_images):
     try:
         return (
-            len(s["scenes"]) >= 8
+            len(s["scenes"]) >= 6
             and all(sc["narration"] and isinstance(sc["image"], int) for sc in s["scenes"])
             and s["title"]
             and s["question"]["question"]
@@ -664,6 +725,31 @@ def fix_moves(scenes):
         prev = m
 
 
+def check_facts(story, imgs):
+    """Deuxième passage : un « vérificateur » relit chaque phrase et retire ou corrige ce qui est faux ou douteux."""
+    listing = "\n".join(f"[{k}] {im['title']} : {im['description'][:400]}" for k, im in enumerate(imgs))
+    scenes = "\n".join(f"{i}. {sc['narration']}" for i, sc in enumerate(story["scenes"]))
+    prompt = (
+        CHECK_PROMPT.replace("__TITLE__", story["title"]).replace("__HOOK__", story["hook"])
+        .replace("__SCENES__", scenes).replace("__IMAGES__", listing)
+    )
+    try:
+        res = ask_llm(prompt)
+        changed = 0
+        for item in res.get("scenes", []):
+            i, text = item.get("i"), str(item.get("narration", "")).strip()
+            if isinstance(i, int) and 0 <= i < len(story["scenes"]) and 4 <= len(text.split()) <= 24:
+                if text != story["scenes"][i]["narration"]:
+                    changed += 1
+                story["scenes"][i]["narration"] = text
+        hook = str(res.get("hook", "")).strip()
+        if 2 <= len(hook.split()) <= 14:
+            story["hook"] = hook
+        print(f"  vérification des faits : {changed} phrase(s) corrigée(s)")
+    except Exception as e:  # noqa: BLE001
+        print(f"  vérification des faits impossible ({e}) : texte gardé tel quel", file=sys.stderr)
+
+
 def write_story(fmt, topic, imgs, history):
     listing = "\n".join(
         f"[{k}] {im['title']} ({im['date']}) : {im['description'][:500]}" for k, im in enumerate(imgs)
@@ -681,10 +767,11 @@ def write_story(fmt, topic, imgs, history):
             for k, sc in enumerate(story["scenes"]):
                 sc["image"] = sc["image"] % len(imgs)
                 sc["narration"] = str(sc["narration"]).strip()
-            story["scenes"] = story["scenes"][:10]
+            story["scenes"] = story["scenes"][:8]
+            story["hook"] = str(story.get("hook") or story["title"]).strip()
+            check_facts(story, imgs)
             spread_images(story["scenes"], len(imgs))
             fix_moves(story["scenes"])
-            story["hook"] = str(story.get("hook") or story["title"]).strip()
             return story
     raise RuntimeError("Le LLM n'a pas renvoyé un scénario valide.")
 
@@ -1198,7 +1285,7 @@ def render(story, imgs, work, final):
         audio = work / f"voice_{i}.mp3"
         events = asyncio.run(tts(sc["narration"], audio, sc.get("voices"), sc.get("hauteur", "+0Hz")))
         dur = audio_duration(audio)
-        total = dur + (5.0 if last else 0.4)
+        total = dur + (4.0 if last else 0.4)
 
         overlays = []
         timing = word_timings(sc["narration"], events, dur)
@@ -1216,7 +1303,7 @@ def render(story, imgs, work, final):
                 overlays.append((png, a, b, SUB_Y))
         if i == 0:  # grosse question d'accroche pendant toute la première scène
             png = work / "hook.png"
-            hook_png(story["hook"], png)
+            hook_png(story["hook"], png, tag=story.get("tag"))
             overlays.append((png, 0.0, total, HOOK_Y))
         if MID_TEXT and i == len(scenes) // 2:  # au milieu de la vidéo : appel à s'abonner
             png = work / "mid.png"
@@ -1265,7 +1352,7 @@ def load_history():
         return []
 
 
-SERIE_STATE = {"episode": 0, "resumes": [], "options": None}
+SERIE_STATE = {"episode": 0, "resumes": [], "options": None, "compteurs": {}}
 
 
 def save_history(history):
@@ -1273,6 +1360,15 @@ def save_history(history):
     rows = [h for h in history if "serie_state" not in h][-20000:]
     rows.append({"serie_state": SERIE_STATE})
     HISTORY.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def daily_plan(n):
+    """Formats du jour : 1) anecdote, 2) format qui tourne (mythe / et si / vraie histoire), 3) explication."""
+    day = datetime.date.today().toordinal()
+    explain = EXPLAIN[:]
+    random.shuffle(explain)
+    plan = ["anecdote", ROTATING[day % len(ROTATING)]] + explain
+    return [plan[i] if i < len(plan) else explain[i % 3] for i in range(n)]
 
 
 def main():
@@ -1287,36 +1383,43 @@ def main():
     used_ids = {h["id"] for h in history if "id" in h}
     titles = list(dict.fromkeys(h["title"] for h in history if "title" in h))
     n = VIDEOS_PER_RUN
-    n_story = min(STORY_PER_RUN, n // 2) if n >= 2 else 0  # les épisodes passent en dernier
-    topics = random.sample(TOPICS, min(n, len(TOPICS)))
-    formats = list(FORMATS)
-    random.shuffle(formats)
+    n_story = min(STORY_PER_RUN, n // 2) if n >= 2 else 0  # épisodes de la série fictive (désactivés par défaut)
+    plan = daily_plan(n)
+    pool = [t for t in TOPICS if t not in MISSION_TOPICS]
+    random.shuffle(pool)
+    missions = MISSION_TOPICS[:]
+    random.shuffle(missions)
+    topics = [(missions.pop() if plan[i] == "mission" and missions else pool.pop()) for i in range(n)]
 
     made = 0
     for i in range(n):
         is_story = i >= n - n_story
-        topic, fmt = topics[i % len(topics)], formats[i % len(formats)]
+        topic, fmt = topics[i], plan[i]
         print(f"Short {i + 1}/{n} : {topic} ({'épisode de la série' if is_story else fmt})")
         work = OUT / f"work_{i + 1}"
         try:
             work.mkdir(parents=True, exist_ok=True)
-            imgs = collect_images(topic, used_ids, work)
+            imgs = collect_images(topic, used_ids, work, want=8)
             if is_story:
                 story = write_episode(topic, imgs, bible, SERIE_STATE)
             else:
                 story = write_story(fmt, topic, imgs, titles)
+                num = SERIE_STATE["compteurs"].get(fmt, 0) + 1
+                story["tag"] = FORMAT_TAGS[fmt].format(n=num)
             print(f"  « {story['title']} »")
             final = OUT / f"space_{i + 1}.mp4"
             render(story, imgs, work, final)
-            ids = ", ".join(im["id"] for im in imgs)
+            used = [imgs[k] for k in sorted({sc["image"] for sc in story["scenes"]})]
+            ids = ", ".join(im["id"] for im in used)
             head = f"Épisode {story['episode']} : {story['title']}" if is_story else story["title"]
             caption = (
                 f"{head}\n\n{story.get('description', '')}\n\n{' '.join(story.get('hashtags', []))}"
                 + ("\n\nHistoire fictive." if is_story else "")
                 + f"\n\nImages : NASA ({ids})"
+                + (f"\n{DISCLOSURE}" if DISCLOSURE else "")
             )
             send_telegram(final, caption)
-            for im in imgs:
+            for im in used:
                 history.append({"id": im["id"], "title": story["title"], "topic": topic})
                 used_ids.add(im["id"])
             titles.append(story["title"])
@@ -1324,6 +1427,8 @@ def main():
                 SERIE_STATE["episode"] = story["episode"]
                 SERIE_STATE["resumes"] = (SERIE_STATE["resumes"] + [{"n": story["episode"], "resume": story["resume"]}])[-12:]
                 SERIE_STATE["options"] = {"A": story["question"]["option_a"], "B": story["question"]["option_b"]}
+            else:
+                SERIE_STATE["compteurs"][fmt] = SERIE_STATE["compteurs"].get(fmt, 0) + 1
             save_history(history)
             made += 1
         except Exception as e:  # noqa: BLE001
