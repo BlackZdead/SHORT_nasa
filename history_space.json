@@ -1240,6 +1240,111 @@
   "topic": "New Horizons"
  },
  {
+  "id": "PIA15828",
+  "title": "Le secret de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15523",
+  "title": "Le secret de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15899",
+  "title": "Le secret de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA14977",
+  "title": "Le secret de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15319",
+  "title": "Le secret de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15842",
+  "title": "Le secret de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15011",
+  "title": "Le secret de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA00081",
+  "title": "Le secret caché de Ganymède",
+  "topic": "Ganymede"
+ },
+ {
+  "id": "PIA00357",
+  "title": "Le secret caché de Ganymède",
+  "topic": "Ganymede"
+ },
+ {
+  "id": "PIA01299",
+  "title": "Le secret caché de Ganymède",
+  "topic": "Ganymede"
+ },
+ {
+  "id": "ARC-1979-AC79-7082",
+  "title": "Le secret caché de Ganymède",
+  "topic": "Ganymede"
+ },
+ {
+  "id": "PIA24791",
+  "title": "Le secret caché de Ganymède",
+  "topic": "Ganymede"
+ },
+ {
+  "id": "PIA25724",
+  "title": "Le secret caché de Ganymède",
+  "topic": "Ganymede"
+ },
+ {
+  "id": "PIA00716",
+  "title": "Le secret caché de Ganymède",
+  "topic": "Ganymede"
+ },
+ {
+  "id": "PIA01078",
+  "title": "Le secret glacé de Callisto",
+  "topic": "Callisto"
+ },
+ {
+  "id": "GSFC_20171208_Archive_e000795",
+  "title": "Le secret glacé de Callisto",
+  "topic": "Callisto"
+ },
+ {
+  "id": "ARC-1979-AC79-7002",
+  "title": "Le secret glacé de Callisto",
+  "topic": "Callisto"
+ },
+ {
+  "id": "PIA01478",
+  "title": "Le secret glacé de Callisto",
+  "topic": "Callisto"
+ },
+ {
+  "id": "PIA00459",
+  "title": "Le secret glacé de Callisto",
+  "topic": "Callisto"
+ },
+ {
+  "id": "PIA01079",
+  "title": "Le secret glacé de Callisto",
+  "topic": "Callisto"
+ },
+ {
+  "id": "PIA01082",
+  "title": "Le secret glacé de Callisto",
+  "topic": "Callisto"
+ },
+ {
   "serie_state": {
    "episode": 4,
    "resumes": [
@@ -1263,6 +1368,11 @@
    "options": {
     "A": "Suivre le raccourci de Tom",
     "B": "Activer le bouclier alu de Léa"
+   },
+   "compteurs": {
+    "anecdote": 1,
+    "etsi": 1,
+    "echelle": 1
    }
   }
  }
