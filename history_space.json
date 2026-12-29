@@ -1345,6 +1345,111 @@
   "topic": "Callisto"
  },
  {
+  "id": "05pd2137",
+  "title": "Le secret de Charon",
+  "topic": "Charon"
+ },
+ {
+  "id": "KSC-05pd2317",
+  "title": "Le secret de Charon",
+  "topic": "Charon"
+ },
+ {
+  "id": "KSC-05pd2312",
+  "title": "Le secret de Charon",
+  "topic": "Charon"
+ },
+ {
+  "id": "KSC-05pd2418",
+  "title": "Le secret de Charon",
+  "topic": "Charon"
+ },
+ {
+  "id": "KSC-05pd2614",
+  "title": "Le secret de Charon",
+  "topic": "Charon"
+ },
+ {
+  "id": "KSC-05pd2268",
+  "title": "Le secret de Charon",
+  "topic": "Charon"
+ },
+ {
+  "id": "05pd2242",
+  "title": "Le secret de Charon",
+  "topic": "Charon"
+ },
+ {
+  "id": "GRC-2021-C-00206",
+  "title": "La vraie histoire de Perseverance",
+  "topic": "Perseverance rover"
+ },
+ {
+  "id": "NHQ202102190009",
+  "title": "La vraie histoire de Perseverance",
+  "topic": "Perseverance rover"
+ },
+ {
+  "id": "NHQ202102190002",
+  "title": "La vraie histoire de Perseverance",
+  "topic": "Perseverance rover"
+ },
+ {
+  "id": "NHQ202102180060",
+  "title": "La vraie histoire de Perseverance",
+  "topic": "Perseverance rover"
+ },
+ {
+  "id": "NHQ202102180012",
+  "title": "La vraie histoire de Perseverance",
+  "topic": "Perseverance rover"
+ },
+ {
+  "id": "NHQ202102180003",
+  "title": "La vraie histoire de Perseverance",
+  "topic": "Perseverance rover"
+ },
+ {
+  "id": "PIA24343",
+  "title": "La vraie histoire de Perseverance",
+  "topic": "Perseverance rover"
+ },
+ {
+  "id": "PIA15886",
+  "title": "Le mystère de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15174",
+  "title": "Le mystère de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15665",
+  "title": "Le mystère de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA16180",
+  "title": "Le mystère de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15836",
+  "title": "Le mystère de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA17475",
+  "title": "Le mystère de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
+  "id": "PIA15887",
+  "title": "Le mystère de Vesta",
+  "topic": "Vesta asteroid"
+ },
+ {
   "serie_state": {
    "episode": 4,
    "resumes": [
@@ -1370,9 +1475,11 @@
     "B": "Activer le bouclier alu de Léa"
    },
    "compteurs": {
-    "anecdote": 1,
+    "anecdote": 2,
     "etsi": 1,
-    "echelle": 1
+    "echelle": 1,
+    "mission": 1,
+    "quiz": 1
    }
   }
  }
