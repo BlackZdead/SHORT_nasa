@@ -1450,6 +1450,76 @@
   "topic": "Vesta asteroid"
  },
  {
+  "id": "KSC-20170601-PH_GEB01_0134",
+  "title": "Le fait que personne ne connaît",
+  "topic": "neutron star"
+ },
+ {
+  "id": "PIA25781",
+  "title": "Le fait que personne ne connaît",
+  "topic": "neutron star"
+ },
+ {
+  "id": "GSFC_20171208_Archive_e001100",
+  "title": "Le fait que personne ne connaît",
+  "topic": "neutron star"
+ },
+ {
+  "id": "KSC-20170603-PH_AWG01_0005",
+  "title": "Le fait que personne ne connaît",
+  "topic": "neutron star"
+ },
+ {
+  "id": "KSC-20170412-PH_ANS01_0001",
+  "title": "Le fait que personne ne connaît",
+  "topic": "neutron star"
+ },
+ {
+  "id": "NHQ202112090012",
+  "title": "Le fait que personne ne connaît",
+  "topic": "neutron star"
+ },
+ {
+  "id": "KSC-20170406-PH_FWM01_0165",
+  "title": "Le fait que personne ne connaît",
+  "topic": "neutron star"
+ },
+ {
+  "id": "PIA04921",
+  "title": "Andromède fonce-t-elle sur nous ?",
+  "topic": "Andromeda galaxy"
+ },
+ {
+  "id": "PIA08787",
+  "title": "Andromède fonce-t-elle sur nous ?",
+  "topic": "Andromeda galaxy"
+ },
+ {
+  "id": "GSFC_20171208_Archive_e001020",
+  "title": "Andromède fonce-t-elle sur nous ?",
+  "topic": "Andromeda galaxy"
+ },
+ {
+  "id": "PIA12832",
+  "title": "Andromède fonce-t-elle sur nous ?",
+  "topic": "Andromeda galaxy"
+ },
+ {
+  "id": "PIA20061",
+  "title": "Andromède fonce-t-elle sur nous ?",
+  "topic": "Andromeda galaxy"
+ },
+ {
+  "id": "PIA25163",
+  "title": "Andromède fonce-t-elle sur nous ?",
+  "topic": "Andromeda galaxy"
+ },
+ {
+  "id": "PIA26276",
+  "title": "Andromède fonce-t-elle sur nous ?",
+  "topic": "Andromeda galaxy"
+ },
+ {
   "serie_state": {
    "episode": 4,
    "resumes": [
@@ -1475,11 +1545,12 @@
     "B": "Activer le bouclier alu de Léa"
    },
    "compteurs": {
-    "anecdote": 2,
+    "anecdote": 3,
     "etsi": 1,
     "echelle": 1,
     "mission": 1,
-    "quiz": 1
+    "quiz": 1,
+    "mythe": 1
    }
   }
  }
