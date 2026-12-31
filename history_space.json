@@ -1520,6 +1520,96 @@
   "topic": "Andromeda galaxy"
  },
  {
+  "id": "PIA17479",
+  "title": "Le secret glacé de Cérès",
+  "topic": "Ceres"
+ },
+ {
+  "id": "PIA19169",
+  "title": "Le secret glacé de Cérès",
+  "topic": "Ceres"
+ },
+ {
+  "id": "PIA17650",
+  "title": "Le secret glacé de Cérès",
+  "topic": "Ceres"
+ },
+ {
+  "id": "PIA19977",
+  "title": "Le secret glacé de Cérès",
+  "topic": "Ceres"
+ },
+ {
+  "id": "PIA17651",
+  "title": "Le secret glacé de Cérès",
+  "topic": "Ceres"
+ },
+ {
+  "id": "PIA19571",
+  "title": "Le secret glacé de Cérès",
+  "topic": "Ceres"
+ },
+ {
+  "id": "PIA15658",
+  "title": "Et si le Soleil devenait un œil ?",
+  "topic": "Helix nebula"
+ },
+ {
+  "id": "PIA14417",
+  "title": "Et si le Soleil devenait un œil ?",
+  "topic": "Helix nebula"
+ },
+ {
+  "id": "PIA17564",
+  "title": "Et si le Soleil devenait un œil ?",
+  "topic": "Helix nebula"
+ },
+ {
+  "id": "PIA09178",
+  "title": "Et si le Soleil devenait un œil ?",
+  "topic": "Helix nebula"
+ },
+ {
+  "id": "PIA03294",
+  "title": "Et si le Soleil devenait un œil ?",
+  "topic": "Helix nebula"
+ },
+ {
+  "id": "PIA00481",
+  "title": "Le mystère de l'alpha vénusien",
+  "topic": "Venus"
+ },
+ {
+  "id": "PIA00147",
+  "title": "Le mystère de l'alpha vénusien",
+  "topic": "Venus"
+ },
+ {
+  "id": "PIA00008",
+  "title": "Le mystère de l'alpha vénusien",
+  "topic": "Venus"
+ },
+ {
+  "id": "PIA00220",
+  "title": "Le mystère de l'alpha vénusien",
+  "topic": "Venus"
+ },
+ {
+  "id": "PIA00256",
+  "title": "Le mystère de l'alpha vénusien",
+  "topic": "Venus"
+ },
+ {
+  "id": "PIA00259",
+  "title": "Le mystère de l'alpha vénusien",
+  "topic": "Venus"
+ },
+ {
+  "id": "PIA00255",
+  "title": "Le mystère de l'alpha vénusien",
+  "topic": "Venus"
+ },
+ {
   "serie_state": {
    "episode": 4,
    "resumes": [
@@ -1545,11 +1635,11 @@
     "B": "Activer le bouclier alu de Léa"
    },
    "compteurs": {
-    "anecdote": 3,
-    "etsi": 1,
+    "anecdote": 4,
+    "etsi": 2,
     "echelle": 1,
     "mission": 1,
-    "quiz": 1,
+    "quiz": 2,
     "mythe": 1
    }
   }
