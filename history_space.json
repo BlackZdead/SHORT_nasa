@@ -1610,6 +1610,111 @@
   "topic": "Venus"
  },
  {
+  "id": "PIA02516",
+  "title": "La contagion des volcans d'Io",
+  "topic": "Io volcano"
+ },
+ {
+  "id": "PIA16826",
+  "title": "La contagion des volcans d'Io",
+  "topic": "Io volcano"
+ },
+ {
+  "id": "PIA25888",
+  "title": "La contagion des volcans d'Io",
+  "topic": "Io volcano"
+ },
+ {
+  "id": "PIA00361",
+  "title": "La contagion des volcans d'Io",
+  "topic": "Io volcano"
+ },
+ {
+  "id": "PIA25698",
+  "title": "La contagion des volcans d'Io",
+  "topic": "Io volcano"
+ },
+ {
+  "id": "S89-42941",
+  "title": "La contagion des volcans d'Io",
+  "topic": "Io volcano"
+ },
+ {
+  "id": "PIA03885",
+  "title": "La contagion des volcans d'Io",
+  "topic": "Io volcano"
+ },
+ {
+  "id": "KSC-2011-5876",
+  "title": "Le pari fou de Curiosity",
+  "topic": "Curiosity rover"
+ },
+ {
+  "id": "201308060013HQ",
+  "title": "Le pari fou de Curiosity",
+  "topic": "Curiosity rover"
+ },
+ {
+  "id": "KSC-2011-5887",
+  "title": "Le pari fou de Curiosity",
+  "topic": "Curiosity rover"
+ },
+ {
+  "id": "PIA17080",
+  "title": "Le pari fou de Curiosity",
+  "topic": "Curiosity rover"
+ },
+ {
+  "id": "PIA14252",
+  "title": "Le pari fou de Curiosity",
+  "topic": "Curiosity rover"
+ },
+ {
+  "id": "KSC-2011-5882",
+  "title": "Le pari fou de Curiosity",
+  "topic": "Curiosity rover"
+ },
+ {
+  "id": "PIA15293",
+  "title": "Le pari fou de Curiosity",
+  "topic": "Curiosity rover"
+ },
+ {
+  "id": "PIA12489",
+  "title": "Le gouffre secret de Mars",
+  "topic": "Mars Valles Marineris"
+ },
+ {
+  "id": "PIA17691",
+  "title": "Le gouffre secret de Mars",
+  "topic": "Mars Valles Marineris"
+ },
+ {
+  "id": "PIA13655",
+  "title": "Le gouffre secret de Mars",
+  "topic": "Mars Valles Marineris"
+ },
+ {
+  "id": "PIA17570",
+  "title": "Le gouffre secret de Mars",
+  "topic": "Mars Valles Marineris"
+ },
+ {
+  "id": "PIA21606",
+  "title": "Le gouffre secret de Mars",
+  "topic": "Mars Valles Marineris"
+ },
+ {
+  "id": "PIA00005",
+  "title": "Le gouffre secret de Mars",
+  "topic": "Mars Valles Marineris"
+ },
+ {
+  "id": "PIA22238",
+  "title": "Le gouffre secret de Mars",
+  "topic": "Mars Valles Marineris"
+ },
+ {
   "serie_state": {
    "episode": 4,
    "resumes": [
@@ -1635,11 +1740,11 @@
     "B": "Activer le bouclier alu de Léa"
    },
    "compteurs": {
-    "anecdote": 4,
+    "anecdote": 5,
     "etsi": 2,
     "echelle": 1,
-    "mission": 1,
-    "quiz": 2,
+    "mission": 2,
+    "quiz": 3,
     "mythe": 1
    }
   }
