@@ -1715,6 +1715,91 @@
   "topic": "Mars Valles Marineris"
  },
  {
+  "id": "PIA16684",
+  "title": "Le secret caché d'Orion",
+  "topic": "Orion nebula"
+ },
+ {
+  "id": "PIA08654",
+  "title": "Le secret caché d'Orion",
+  "topic": "Orion nebula"
+ },
+ {
+  "id": "PIA14407",
+  "title": "Le secret caché d'Orion",
+  "topic": "Orion nebula"
+ },
+ {
+  "id": "PIA08653",
+  "title": "Le secret caché d'Orion",
+  "topic": "Orion nebula"
+ },
+ {
+  "id": "PIA14406",
+  "title": "Le secret caché d'Orion",
+  "topic": "Orion nebula"
+ },
+ {
+  "id": "PIA19836",
+  "title": "Le secret caché d'Orion",
+  "topic": "Orion nebula"
+ },
+ {
+  "id": "PIA08656",
+  "title": "Le secret caché d'Orion",
+  "topic": "Orion nebula"
+ },
+ {
+  "id": "KSC-20250410-PH-GEB01_0007",
+  "title": "Le mythe du lever de Terre",
+  "topic": "Earth Moon Earthrise"
+ },
+ {
+  "id": "KSC-20250410-PH-GEB01_0004",
+  "title": "Le mythe du lever de Terre",
+  "topic": "Earth Moon Earthrise"
+ },
+ {
+  "id": "GSFC_20171208_Archive_e001129",
+  "title": "Le mythe du lever de Terre",
+  "topic": "Earth Moon Earthrise"
+ },
+ {
+  "id": "KSC-20260111-PH-SPX01_0005",
+  "title": "L'échelle des atmosphères géantes",
+  "topic": "exoplanet atmosphere"
+ },
+ {
+  "id": "KSC-20260111-PH-SPX01_0012",
+  "title": "L'échelle des atmosphères géantes",
+  "topic": "exoplanet atmosphere"
+ },
+ {
+  "id": "PIA25436",
+  "title": "L'échelle des atmosphères géantes",
+  "topic": "exoplanet atmosphere"
+ },
+ {
+  "id": "KSC-20260111-PH-SPX01_0001",
+  "title": "L'échelle des atmosphères géantes",
+  "topic": "exoplanet atmosphere"
+ },
+ {
+  "id": "GSFC_20171208_Archive_e001417",
+  "title": "L'échelle des atmosphères géantes",
+  "topic": "exoplanet atmosphere"
+ },
+ {
+  "id": "wasp-96_b_transmission_spectrum",
+  "title": "L'échelle des atmosphères géantes",
+  "topic": "exoplanet atmosphere"
+ },
+ {
+  "id": "GSFC_20171208_Archive_e000132",
+  "title": "L'échelle des atmosphères géantes",
+  "topic": "exoplanet atmosphere"
+ },
+ {
   "serie_state": {
    "episode": 4,
    "resumes": [
@@ -1740,12 +1825,12 @@
     "B": "Activer le bouclier alu de Léa"
    },
    "compteurs": {
-    "anecdote": 5,
+    "anecdote": 6,
     "etsi": 2,
-    "echelle": 1,
+    "echelle": 2,
     "mission": 2,
     "quiz": 3,
-    "mythe": 1
+    "mythe": 2
    }
   }
  }
